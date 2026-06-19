@@ -1,0 +1,843 @@
+import pandas as pd
+import numpy as np
+
+# Load raw data
+gold = pd.read_csv("gold.csv", parse_dates=["Date"])
+silver = pd.read_csv("silver.csv", parse_dates=["Date"])
+dxy = pd.read_csv("dxy.csv", parse_dates=["Date"])
+us10y = pd.read_csv("us10y.csv", parse_dates=["Date"])
+oil = pd.read_csv("oil.csv", parse_dates=["Date"])
+sp500 = pd.read_csv("sp500.csv", parse_dates=["Date"])
+cpi = pd.read_csv("cpi.csv", parse_dates=["Date"])
+
+# Merge on Date
+df = gold.merge(silver, on="Date", how="inner") \
+         .merge(dxy, on="Date", how="inner") \
+         .merge(us10y, on="Date", how="inner") \
+         .merge(oil, on="Date", how="inner") \
+         .merge(sp500, on="Date", how="inner") \
+         .merge(cpi, on="Date", how="inner")
+
+# Sort and clean
+df = df.sort_values("Date").ffill()
+
+# Log returnsimport pandas as pd
+import numpy as np
+import statsmodels.api as sm
+
+# Load your metals dataset
+df = pd.read_csv("metals_dataset.csv", parse_dates=["Date"])
+df = df.dropna(subset=["Gold_Silver_Ratio"])
+
+# Prepare X_t and X_{t+1}
+X = df["Gold_Silver_Ratio"].values
+X_t = X[:-1]
+X_t1 = X[1:]
+
+# Regression: X_{t+1} = alpha + beta * X_t
+X_t_const = sm.add_constant(X_t)
+model = sm.OLS(X_t1, X_t_const).fit()
+
+alpha, beta = model.params
+
+# Convert regression params to OU params
+theta = -np.log(beta)
+mu = alpha / (1 - beta)
+
+# Residual volatility
+residuals = model.resid
+sigma = np.std(residuals)import pandas as pd
+import numpy as np
+
+df = pd.read_csv("metals_dataset.csv", parse_dates=["Date"])
+df = df.dropna(subset=["Gold_Silver_Ratio"])
+
+# OU parameters from previous step
+mu = 80.0    # example – replace with your value
+sigma = 5.0  # example – replace with your value
+
+# Z-score of ratio
+df["GS_Z"] = (df["Gold_Silver_Ratio"] - mu) / sigma
+
+def signal_from_z(z, entry=2.0, exit=0.5):
+    if z > entry:
+        return -1   # short ratio: short gold, long silver
+    elif z < -entry:
+        return 1    # long ratio: long gold, short silver
+    elif abs(z) < exit:
+        return 0    # flatimport pandas as pd
+import numpy as np
+
+df = pd.read_csv("metals_dataset.csv", parse_dates=["Date"])
+df = df.dropna(subset=["Gold_Silver_Ratio", "Signal"])
+
+# Compute ratio log returns
+df["GS_Return"] = np.log(df["Gold_Silver_Ratio"] / df["Gold_Silver_Ratio"].shift(1))
+
+# Shift signal to avoid look-ahead bias
+df["Signal_shifted"] = df["Signal"].shift(1).fillna(0)
+
+# Strategy daily returns
+df["Strategy_Return"] = df["Signal_shifted"] * df["GS_Return"]
+
+# Equity curveimport pandas as pd
+import numpy as np
+
+df = pd.read_csv("metals_dataset.csv", parse_dates=["Date"])
+df = df.dropna(subset=["Gold_Silver_Ratio"])
+
+# OU parameters (replace with your fitted values)
+mu = 80.0
+sigma = 5.0
+
+# Compute Z-score
+df["GS_Z"] = (df["Gold_Silver_Ratio"] - mu) / sigma
+
+# Compute ratio returns
+df["GS_Return"] = np.log(df["Gold_Silver_Ratio"] / df["Gold_Silver_Ratio"].shift(1))
+
+def run_backtest(entry, exit):
+    # Generate signals
+    def signal(z):
+        if z > entry:
+            return -1
+        elif z < -entry:
+            return 1
+        elif abs(z) < exit:
+            return 0
+        else:
+            return np.nan
+
+    sig = df["GS_Z"].apply(signal).ffill().fillna(0)
+    sig_shift = sig.shift(1).fillna(0)
+
+    # Strategy returns
+    strat_ret = sig_shift * df["GS_Return"]
+
+    # Performance metrics
+    equity = np.exp(strat_ret.cumsum())
+    total_return = equity.iloc[-1] - 1
+    cagr = equity.iloc[-1] ** (252 / len(df)) - 1
+    vol = strat_ret.std() * np.sqrt(252)
+    sharpe = cagr / vol if vol != 0 else np.nanimport numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
+# OU parameters (replace with your fitted values)
+theta = 0.5
+mu = 80.0
+sigma = 5.0
+
+# Starting point: last observed ratio
+df = pd.read_csv("metals_dataset.csv")
+X0 = df["Gold_Silver_Ratio"].iloc[-1]
+
+# Simulation settings
+days = 252  # 1 year
+paths = 100  # number of simulated paths
+dt = 1/252
+
+# Storage
+sim_paths = np.zeros((days, paths))
+
+for p in range(paths):
+    X = X0
+    for t in range(days):
+        dW = np.random.normal(0, np.sqrt(dt))
+        X = X + theta*(mu - X)*dt + sigma*dW
+        sim_paths[t, p] = X
+
+# Plot
+plt.figure(figsize=(12,6))
+for p in range(paths):
+    plt.plot(sim_paths[:, p], color='grey', alpha=0.3)
+
+plt.title("Simulated OU Paths for Gold/Silver Ratio")
+plt.xlabel("Days")
+plt.ylabel("Ratio")
+plt.grid(True)
+plt.show()
+
+    max_dd = (equity.cummax() - equity).max()
+
+    return sharpe, cagr, max_dd
+
+# Grid search
+results = []
+for entry in np.arange(1.0, 3.1, 0.1):
+    for exit in np.arange(0.1, 1.1, 0.1):
+        sharpe, cagr, max_dd = run_backtest(entry, exit)
+        results.append((entry, exit, sharpe, cagr, max_dd))
+
+# Convert to DataFrame
+opt = pd.DataFrame(results, columns=["Entry", "Exit", "Sharpe", "CAGR", "MaxDD"])
+
+# Sort by Sharpe ratio
+opt_sorted = opt.sort_values("Sharpe", ascending=False)
+
+print(opt_sorted.head(10))
+
+df["Equity"] = np.exp(df["Strategy_Return"].cumsum())
+
+# Performance metrics
+total_return = df["Equity"].iloc[-1] - 1
+cagr = (df["Equity"].iloc[-1]) ** (252 / len(df)) - 1
+vol = df["Strategy_Return"].std() * np.sqrt(252)
+sharpe = cagr / vol if vol != 0 else np.nan
+max_dd = (df["Equity"].cummax() - df["Equity"]).max()
+
+print("Total Return:", total_return)
+print("CAGR:", cagr)
+print("Volatility:", vol)
+print("Sharpe Ratio:", sharpe)
+print("Max Drawdown:", max_dd)
+
+    else:
+        return np.nan  # hold previous position
+
+df["Signal_raw"] = df["GS_Z"].apply(signal_from_z)
+
+# Forward-fill to hold positions between entry and exit
+df["Signal"] = df["Signal_raw"].ffill().fillna(0)
+import numpy as np
+import pandas as pd
+
+# OU parameters (replace with your fitted values)
+theta = 0.5
+mu = 80.0
+sigma = 5.0
+
+# Starting point
+df = pd.read_csv("metals_dataset.csv")
+X0 = df["Gold_Silver_Ratio"].iloc[-1]
+
+# Z-score thresholds
+Z_entry = 2.0
+Z_exit = 0.5
+
+# Convert Z thresholds to ratio levels
+upper_level = mu + Z_entry * sigma
+lower_level = mu - Z_entry * sigma
+
+# Simulation settings
+days = 252
+paths = 1000
+dt = 1/252
+
+hit_upper = 0
+hit_lower = 0
+time_to_upper = []
+time_to_lower = []
+
+for p in range(paths):
+    X = X0
+    hit_u = False
+    hit_l = False
+
+    for t in range(days):
+        dW = np.random.normal(0, np.sqrt(dt))
+        X = X + theta*(mu - X)*dt + sigma*dW
+
+        if not hit_u and X >= upper_level:
+            hit_upper += 1
+            time_to_upper.append(t)
+            hit_u = True
+
+        if not hit_l and X <= lower_level:
+            hit_lower += 1
+            time_to_lower.append(t)
+            hit_l = True
+
+        if hit_u and hit_l:
+            break
+
+# Probabilities
+prob_upper = hit_upper / paths
+prob_lower = hit_lower / paths
+
+# Expected time to hit
+avg_time_upper = np.mean(time_to_upper) if time_to_upper else None
+avg_time_lower = np.mean(time_to_lower) if time_to_lower else None
+
+print("Upper threshold probability:", prob_upper)
+print("Lower threshold probability:", prob_lower)
+print("Avg days to hit upper:", avg_time_upper)
+print("Avg days to hit lower:", avg_time_lower)
+
+# Signal meaning:
+#  1  = long gold / short silver
+# -1  = short gold / long silver
+#  0  = no position# config.py# ou_engine.py
+
+import numpy as np
+import pandas as pd
+from dataclasses import dataclass
+import config
+
+@dataclass
+class OUParams:
+    theta: float
+    mu: float
+    sigma: float
+
+class OUTRadingEngine:
+    def __init__(self, data_path: str, ou_params: OUParams,
+                 entry_z: float, exit_z: float):
+        self.data_path = data_path
+        self.ou = ou_params
+        self.entry_z = entry_z
+        self.exit_z = exit_z
+        self.df = None
+
+    def load_data(self):
+        df = pd.read_csv(self.data_path, parse_dates=["Date"])
+        df = df.dropna(subset=["Gold_Silver_Ratio"])
+        df = df.sort_values("Date")
+        self.df = df
+
+    def compute_z_score(self):
+        self.df["GS_Z"] = (self.df["Gold_Silver_Ratio"] - self.ou.mu) / self.ou.sigma
+
+    def generate_signals(self):
+        def signal(z):
+            if z > self.entry_z:
+                return -1  # short ratio
+            elif z < -self.entry_z:
+                return 1   # long ratio
+            elif abs(z) < self.exit_z:
+                return 0   # flat
+            else:
+                return np.nan
+
+        self.df["Signal_raw"] = self.df["GS_Z"].apply(signal)
+        self.df["Signal"] = self.df["Signal_raw"].ffill().fillna(0)
+
+    def backtest(self):
+        self.df["GS_Return"] = np.log(
+            self.df["Gold_Silver_Ratio"] / self.df["Gold_Silver_Ratio"].shift(1)
+        )
+        self.df["Signal_shifted"] = self.df["Signal"].shift(1).fillna(0)
+        self.df["Strategy_Return"] = self.df["Signal_shifted"] * self.df["GS_Return"]
+        self.df["Equity"] = np.exp(self.df["Strategy_Return"].cumsum())
+
+        total_return = self.df["Equity"].iloc[-1] - 1
+        cagr = self.df["Equity"].iloc[-1] ** (config.TRADING_DAYS / len(self.df)) - 1
+        vol = self.df["Strategy_Return"].std() * np.sqrt(config.TRADING_DAYS)
+        sharpe = cagr / vol if vol != 0 else np.nan
+        max_dd = (self.df["Equity"].cummax() - self.df["Equity"]).max()
+
+        return {
+            "total_return": total_return,
+            "cagr": cagr,
+            "vol": vol,
+            "sharpe": sharpe,
+            "max_drawdown": max_dd,# run_backtest.py
+
+from ou_engine import OUTRadingEngine, OUParams
+import config
+
+def main():
+    ou_params = OUParams(
+        theta=config.THETA,
+        mu=config.MU,
+        sigma=config.SIGMA
+    )
+python run_backtest.pyData provider → Adapter → OU engine → Signal
+
+
+    engine = OUTRadingEngine(# live_data.py
+
+import time
+import requests  # or your broker SDK
+import numpy as np
+
+class LiveDataFeed:
+    def __init__(self, api_key: str):
+        self.api_key = api_key
+
+    def get_latest_prices(self):# ou_live.py
+
+import time
+from ou_engine import OUTRadingEngine, OUParams
+from live_data import LiveDataFeed
+import config
+import numpy as np
+
+class OULiveRunner:
+    def __init__(self, engine: OUTRadingEngine, feed: LiveDataFeed, poll_seconds=60):
+        self.engine = engine
+        self.feed = feed
+        self.poll_seconds = poll_seconds
+
+    def run(self):
+        # Load historical data once for context
+        self.engine.load_data()
+        self.engine.compute_z_score()
+
+        while True:
+            ratio = self.feed.get_latest_ratio()
+            if np.isnan(ratio):
+                print("Bad ratio, skipping tick")
+                time.sleep(self.poll_seconds)
+                continue
+
+            z = (ratio - self.engine.ou.mu) / self.engine.ou.sigma
+
+            # Same logic as before
+            if z > self.engine.entry_z:
+                signal = -1
+            elif z < -self.engine.entry_z:
+                signal = 1# run_live.py
+
+from ou_engine import OUTRadingEngine, OUParams
+from live_data import LiveDataFeed
+from ou_live import OULiveRunner
+import config
+
+def main():
+    ou_params = OUParams(
+        theta=config.THETA,
+        mu=config.MU,
+        sigma=config.SIGMAclass LiveDataFeed:
+    def get_latest_prices(self):
+        # returns (gold_price, silver_price)
+        ...
+
+    def get_latest_ratio(self):
+        # returns gold_price / silver_price
+        ...# live_data.py
+
+import requests
+import numpy as np
+
+class LiveDataFeed:
+    def __init__(self, api_key: str, base_url: str):
+        self.api_key = api_key
+        self.base_url = base_url
+
+    def _fetch_price(self, symbol: str):
+        # PSEUDO-CODE: replace with real endpoint
+        # Example response: {"price": 2350.25}
+        url = f"{self.base_url}/price?symbol={symbol}&apikey={self.api_key}"
+        resp = requests.get(url, timeout=5)
+        data = resp.json()
+        return float(data["price"])
+# ou_live.py
+
+import time
+import numpy as np
+from ou_engine import OUTRadingEngine, OUParams
+from live_data import LiveDataFeed
+import config
+
+class OULiveRunner:
+    def __init__(self, engine: OUTRadingEngine, feed: LiveDataFeed, poll_seconds=60):
+        self.engine = engine
+        self.feed = feed
+        self.poll_seconds = poll_seconds
+
+    def run(self):
+        # Load historical data once
+        self.engine.load_data()
+        self.engine.compute_z_score()
+
+        while True:
+            ratio = self.feed.get_latest_ratio()
+            if np.isnan(ratio):# run_live.py
+
+from ou_engine import OUTRadingEngine, OUParams
+from live_data import LiveDataFeed
+from ou_live import OULiveRunner
+import config
+
+def main():
+    ou_params = OUParams(
+        theta=config.THETA,
+        mu=config.MU,
+        sigma=config.SIGMA# config.py
+
+DATA_PATH = "data/metals_dataset.csv"
+# ou_engine.py
+
+import numpy as np
+import pandas as pd
+from dataclasses import dataclass
+import config
+
+@dataclass
+class OUParams:
+    theta: float
+    mu: float
+    sigma: float
+
+class OUTRadingEngine:
+    def __init__(self, data_path: str, ou_params: OUParams,
+                 entry_z: float, exit_z: float):
+        self.data_path = data_path
+        self.ou = ou_params
+        self.entry_z = entry_z
+        self.exit_z = exit_z
+        self.df = None
+
+    def load_data(self):
+        df = pd.read_csv(self.data_path, parse_dates=["Date"])
+        df = df.dropna(subset=["Gold_Silver_Ratio"])
+        df = df.sort_values("Date")
+        self.df = df
+
+    def compute_z_score(self):
+        self.df["GS_Z"] = (self.df["Gold_Silver_Ratio"] - self.ou.mu) / self.ou.sigma
+
+    def generate_signals(self):
+        def signal(z):
+            if z > self.entry_z:
+                return -1
+            elif z < -self.entry_z:
+                return 1
+            elif abs(z) < self.exit_z:
+                return 0
+            else:
+                return np.nan
+
+        self.df["Signal_raw"] = self.df["GS_Z"].apply(signal)
+        self.df["Signal"] = self.df["Signal_raw"].ffill().fillna(0)
+
+    def backtest(self):
+        self.df["GS_Return"] = np.log(
+            self.df["Gold_Silver_Ratio"] / self.df["Gold_Silver_Ratio"].shift(1)
+        )
+        self.df["Signal_shifted"] = self.df["Signal"].shift(1).fillna(0)
+        self.df["Strategy_Return"] = self.df["Signal_shifted"] * self.df["GS_Return"]
+        self.df["Equity"] = np.exp(self.df["Strategy_Return"].cumsum())# live_data.py
+
+import requests
+import numpy as np
+
+class LiveDataFeed:
+    def __init__(self, api_key: str, base_url: str):
+        self.api_key = api_key
+        self.base_url = base_url
+
+    def _fetch_price(self, symbol: str):
+        # PSEUDO: replace with real endpoint
+        url = f"{self.base_url}/price?symbol={symbol}&apikey={self.api_key}"# ou_live.py
+
+import time
+import csv
+import os
+import numpy as np
+from datetime import datetime
+from ou_engine import OUTRadingEngine, OUParams
+from live_data import LiveDataFeed
+import config
+
+class OULiveRunner:
+    def __init__(self, engine: OUTRadingEngine, feed: LiveDataFeed,
+                 poll_seconds: int = config.POLL_SECONDS,
+                 log_path: str = config.LOG_PATH):
+        self.engine = engine
+        self.feed = feed
+        self.poll_seconds = poll_seconds
+        self.log_path = log_path
+        self.last_signal = 0
+        self.equity = 1.0  # paper trading equity
+
+        # init log file
+        if not os.path.exists(self.log_path):
+            with open(self.log_path, "w", newline="") as f:
+                writer = csv.writer(f)
+                writer.writerow(["timestamp", "ratio", "z", "signal", "equity"])
+
+    def log(self, ratio, z, signal):
+        with open(self.log_path, "a", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow([
+                datetime.utcnow().isoformat(),
+                ratio,
+                z,
+                signal,
+                self.equity
+            ])
+
+    def run(self):
+        self.engine.load_data()
+        self.engine.compute_z_score()
+
+        prev_ratio = None
+
+        while True:
+            ratio = self.feed.get_latest_ratio()
+            if np.isnan(ratio):
+                print("Bad ratio, skipping tick")
+                time.sleep(self.poll_seconds)
+                continue
+
+            z = (ratio - self.engine.ou.mu) / self.engine.ou.sigma
+
+            if z > self.engine.entry_z:
+                signal = -1
+            elif z < -self.engine.entry_z:
+                signal = 1
+            elif abs(z) < self.engine.exit_z:# run_live.py
+
+from ou_engine import OUTRadingEngine, OUParams
+from live_data import LiveDataFeed
+from ou_live import OULiveRunner
+import config
+
+def main():
+    ou_params = OUParams(
+        theta=config.THETA,
+        mu=config.MU,
+        sigma=config.SIGMA
+    )
+
+    engine = OUTRadingEngine(
+        data_path=config.DATA_PATH,
+        ou_params=ou_params,
+        entry_z=config.ENTRY_Z,
+        exit_z=config.EXIT_Z
+    )
+
+    feed = LiveDataFeed(
+        api_key="YOUR_API_KEY",
+        base_url="https://your-data-provider.com/api"  # placeholder
+    )
+
+    runner = OULiveRunner(engine, feed)
+    runner.run()
+
+if __name__ == "__main__":
+    main()
+
+                signal = 0
+            else:
+                signal = self.last_signal  # hold
+
+            # paper P&L: use last signal on change in ratio
+            if prev_ratio is not None:
+                ret = np.log(ratio / prev_ratio)
+                self.equity *= np.exp(self.last_signal * ret)
+
+            self.last_signal = signal
+            prev_ratio = ratio
+
+            print(f"Ratio: {ratio:.2f}, Z: {z:.2f}, Signal: {signal}, Equity: {self.equity:.4f}")
+            self.log(ratio, z, signal)
+
+            time.sleep(self.poll_seconds)
+
+        resp = requests.get(url, timeout=5)
+        data = resp.json()
+        return float(data["price"])
+
+    def get_latest_prices(self):
+        gold = self._fetch_price("XAUUSD")
+        silver = self._fetch_price("XAGUSD")
+        return gold, silver
+
+    def get_latest_ratio(self):
+        gold, silver = self.get_latest_prices()
+        if silver == 0:
+            return np.nan
+        return gold / silver
+
+
+        total_return = self.df["Equity"].iloc[-1] - 1
+        cagr = self.df["Equity"].iloc[-1] ** (config.TRADING_DAYS / len(self.df)) - 1
+        vol = self.df["Strategy_Return"].std() * np.sqrt(config.TRADING_DAYS)
+        sharpe = cagr / vol if vol != 0 else np.nan
+        max_dd = (self.df["Equity"].cummax() - self.df["Equity"]).max()
+
+        return {
+            "total_return": total_return,
+            "cagr": cagr,
+            "vol": vol,
+            "sharpe": sharpe,
+            "max_drawdown": max_dd,
+        }
+
+THETA = 0.5
+MU = 80.0
+SIGMA = 5.0
+
+ENTRY_Z = 2.0
+EXIT_Z = 0.5
+
+TRADING_DAYS = 252
+
+LOG_PATH = "live_signals.csv"
+POLL_SECONDS = 60
+
+    )ou_engine/
+  data/
+    metals_dataset.csv
+  config.py
+  ou_engine.py
+  live_data.py
+  ou_live.py
+  run_live.py
+
+
+    engine = OUTRadingEngine(
+        data_path=config.DATA_PATH,
+        ou_params=ou_params,
+        entry_z=config.ENTRY_Z,
+        exit_z=config.EXIT_Z
+    )
+
+    feed = LiveDataFeed(
+        api_key="YOUR_API_KEY",
+        base_url="https://your-data-provider.com/api"  # placeholder
+    )
+
+    runner = OULiveRunner(engine, feed, poll_seconds=60)
+    runner.run()
+
+if __name__ == "__main__":
+    main()
+
+                print("Bad ratio, skipping tick")
+                time.sleep(self.poll_seconds)
+                continue
+
+            z = (ratio - self.engine.ou.mu) / self.engine.ou.sigma
+
+            if z > self.engine.entry_z:
+                signal = -1
+            elif z < -self.engine.entry_z:
+                signal = 1
+            elif abs(z) < self.engine.exit_z:
+                signal = 0
+            else:
+                signal = None  # hold
+
+            print(f"Ratio: {ratio:.2f}, Z: {z:.2f}, Signal: {signal}")
+            # TODO: log, send to dashboard, or pass to execution
+
+            time.sleep(self.poll_seconds)
+
+    def get_latest_prices(self):
+        gold = self._fetch_price("XAUUSD")   # gold vs USD
+        silver = self._fetch_price("XAGUSD") # silver vs USD
+        return gold, silver
+
+    def get_latest_ratio(self):
+        gold, silver = self.get_latest_prices()
+        if silver == 0:
+            return np.nan
+        return gold / silver
+
+
+    )
+
+    engine = OUTRadingEngine(
+        data_path=config.DATA_PATH,
+        ou_params=ou_params,
+        entry_z=config.ENTRY_Z,
+        exit_z=config.EXIT_Z
+    )
+
+    feed = LiveDataFeed(api_key="YOUR_KEY_HERE")
+
+    runner = OULiveRunner(engine, feed, poll_seconds=60)
+    runner.run()
+
+if __name__ == "__main__":
+    main()
+
+            elif abs(z) < self.engine.exit_z:
+                signal = 0
+            else:
+                signal = None  # hold
+
+            print(f"Ratio: {ratio:.2f}, Z: {z:.2f}, Signal: {signal}")
+            # Here is where you'd:
+            # - log to file/db
+            # - send to a dashboard
+            # - pass to an execution module (paper trading first)
+
+            time.sleep(self.poll_seconds)
+
+        # PSEUDO-CODE: replace with real API calls
+        # Example structure only
+        gold_price = ...  # fetch from API
+        silver_price = ...  # fetch from API
+        return gold_price, silver_price
+
+    def get_latest_ratio(self):
+        gold, silver = self.get_latest_prices()
+        if silver == 0:
+            return np.nan
+        return gold / silver
+
+        data_path=config.DATA_PATH,
+        ou_params=ou_params,
+        entry_z=config.ENTRY_Z,
+        exit_z=config.EXIT_Z
+    )
+
+    engine.load_data()
+    engine.compute_z_score()
+    engine.generate_signals()
+    results = engine.backtest()
+
+    print("Backtest results:")
+    for k, v in results.items():
+        print(f"{k}: {v}")
+
+if __name__ == "__main__":
+    main()
+
+        }
+
+    def simulate_paths(self, days=252, paths=1000):
+        X0 = self.df["Gold_Silver_Ratio"].iloc[-1]
+        dt = 1 / config.TRADING_DAYS
+        sim_paths = np.zeros((days, paths))
+
+        for p in range(paths):
+            X = X0
+            for t in range(days):
+                dW = np.random.normal(0, np.sqrt(dt))
+                X = X + self.ou.theta * (self.ou.mu - X) * dt + self.ou.sigma * dW
+                sim_paths[t, p] = X
+
+        return sim_paths
+
+
+DATA_PATH = "data/metals_dataset.csv"
+
+# OU parameters (can be hard-coded or loaded from a fit step)
+THETA = 0.5
+MU = 80.0
+SIGMA = 5.0
+
+# Z-score thresholds
+ENTRY_Z = 2.0
+EXIT_Z = 0.5
+
+# Backtest settings
+TRADING_DAYS = 252
+
+
+
+print("OU Parameters:")
+print("Mean reversion speed (theta):", theta)
+print("Long-term mean (mu):", mu)ou_engine/
+  data/
+    metals_dataset.csv
+  ou_engine.py
+  config.py
+  run_backtest.py
+
+print("Volatility (sigma):", sigma)
+
+for col in ["Gold_Spot", "Silver_Spot"]:
+    df[col + "_Return"] = np.log(df[col] / df[col].shift(1))
+
+# Gold/Silver ratio
+df["Gold_Silver_Ratio"] = df["Gold_Spot"] / df["Silver_Spot"]
+
+# Final table
+df.to_csv("metals_dataset.csv", index=False)
