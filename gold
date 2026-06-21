@@ -839,5 +839,7 @@ for col in ["Gold_Spot", "Silver_Spot"]:
 # Gold/Silver ratio
 df["Gold_Silver_Ratio"] = df["Gold_Spot"] / df["Silver_Spot"]
 
-# Final table
-df.to_csv("metals_dataset.csv", index=False)
+
+
+
+
