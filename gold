@@ -838,8 +838,10 @@ for col in ["Gold_Spot", "Silver_Spot"]:
 
 # Gold/Silver ratio
 df["Gold_Silver_Ratio"] = df["Gold_Spot"] / df["Silver_Spot"]
+app_dashboard.py (preview)
 
 
+app_dashboard.py
 
 
 
